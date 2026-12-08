@@ -17,9 +17,9 @@ planner: #Agent & {
 	}
 
 	antigravity: {
-		// Gemini 4 Neon needs a paid plan; on Free, use
-		// gemini-4-hydrogen-high or the "pro" alias.
-		model:     "gemini-4-neon-high"
+		// Planning is where the deeper thinking pays off; pro is the top tier on
+		// every plan.
+		model:     "pro"
 		tools:     ["read_file", "write_file", "search_web", "run_command"]
 		mainAgent: false
 		subagent:  true

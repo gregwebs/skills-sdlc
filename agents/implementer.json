@@ -14,7 +14,7 @@
         "model_reasoning_effort": "medium"
     },
     "antigravity": {
-        "model": "gemini-4-hydrogen-medium",
+        "model": "flash",
         "tools": [
             "read_file",
             "write_file",

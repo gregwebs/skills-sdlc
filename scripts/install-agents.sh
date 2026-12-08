@@ -29,6 +29,9 @@ platforms:
   codex        ~/.codex/agents/<name>.toml
   antigravity  ~/.gemini/config/agents/<name>.md
 
+Antigravity installs also merge that directory into ~/.gemini/config/agents.json,
+which is how Antigravity discovers custom agents; existing entries are kept.
+
 Without --platform, every platform whose configuration directory exists is
 installed; that detection uses ~/.claude, ~/.codex, and ~/.gemini regardless of
 the install-dir overrides.
@@ -123,6 +126,14 @@ select_platforms() {
   done
 }
 
+platform_selected() {
+  local platform
+  for platform in "${selected[@]}"; do
+    [ "$platform" = "$1" ] && return 0
+  done
+  return 1
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --platform)
@@ -178,7 +189,7 @@ if [ "${#selected[@]}" -eq 0 ]; then
   done
   [ "${#selected[@]}" -gt 0 ] || die "no platform configuration directory found; pass --platform"
   for platform in $PLATFORMS; do
-    if ! printf '%s\n' "${selected[@]}" | grep -qx "$platform"; then
+    if ! platform_selected "$platform"; then
       echo "Skipping $platform: $(platform_config_dir "$platform") does not exist" >&2
     fi
   done
@@ -219,6 +230,12 @@ is_current() {
   [ -f "$1" ] && cmp -s "$2" "$1"
 }
 
+# Manifests are compared as JSON values, so reformatting one by hand does not
+# trigger a rewrite.
+manifest_is_current() {
+  [ -f "$1" ] && cmp -s <(jq -S . "$1") <(jq -S . "$2")
+}
+
 backup_path() {
   local target="$1" candidate suffix=1
 
@@ -230,6 +247,32 @@ backup_path() {
   printf '%s\n' "$candidate"
 }
 
+# Antigravity only discovers global custom agents through the manifest beside
+# its agent directory; it does not scan ~/.gemini/config/agents/ on its own.
+antigravity_manifest_path() {
+  printf '%s/agents.json\n' "$(dirname "$1")"
+}
+
+# Render the manifest with the install directory added. An entry that already
+# covers the install directory is left untouched, so a reinstall renders
+# byte-identical output and keeps whatever else the user put in that entry.
+render_antigravity_manifest() {
+  local install_dir="$1" manifest="$2" rendered
+  rendered="$staging/agents.json"
+  if [ -e "$manifest" ]; then
+    jq --arg path "$install_dir" --arg alias "$HOME/.gemini/config/agents" \
+      '(.entries // []) as $entries
+       | .entries = (if any($entries[];
+           .path == $path or ($path == $alias and .path == "~/.gemini/config/agents"))
+         then $entries else $entries + [{path: $path}] end)' \
+      "$manifest" >"$rendered" || die "unreadable Antigravity agents manifest: $manifest"
+  else
+    jq -n --arg path "$install_dir" '{entries: [{path: $path}]}' >"$rendered" ||
+      die 'failed to render the Antigravity agents manifest'
+  fi
+  printf '%s\n' "$rendered"
+}
+
 declare -a plan_sources=()
 declare -a plan_targets=()
 for platform in "${selected[@]}"; do
@@ -239,6 +282,14 @@ for platform in "${selected[@]}"; do
     plan_targets+=("$install_dir/$name.$(platform_suffix "$platform")")
   done
 done
+
+antigravity_manifest_source=""
+antigravity_manifest_target=""
+if platform_selected antigravity; then
+  antigravity_manifest_target="$(antigravity_manifest_path "$ANTIGRAVITY_INSTALL_DIR")"
+  antigravity_manifest_source="$(render_antigravity_manifest \
+    "$ANTIGRAVITY_INSTALL_DIR" "$antigravity_manifest_target")"
+fi
 
 # Refuse before changing anything: a destination that differs is either a
 # reinstall after a source change (--force backs it up) or a user edit.
@@ -275,6 +326,14 @@ for index in "${!plan_targets[@]}"; do
   run cp "$source" "$target"
   written=$((written + 1))
 done
+
+# The manifest is merged, not replaced, so it never needs --force: a differing
+# destination here is the user's existing list of agent directories.
+if [ -n "$antigravity_manifest_source" ] &&
+  ! manifest_is_current "$antigravity_manifest_target" "$antigravity_manifest_source"; then
+  run cp "$antigravity_manifest_source" "$antigravity_manifest_target"
+  written=$((written + 1))
+fi
 
 destinations="${installed_dirs[0]}"
 for dir in ${installed_dirs[@]+"${installed_dirs[@]:1}"}; do
