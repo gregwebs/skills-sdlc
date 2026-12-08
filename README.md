@@ -113,7 +113,10 @@ Each agent is three files in [agents/](./agents):
 * `<name>.md` - the system prompt
 
 The installer renders those into `~/.claude/agents/<name>.md`,
-`~/.codex/agents/<name>.toml`, and `~/.gemini/config/agents/<name>.md`. Without
+`~/.codex/agents/<name>.toml`, and `~/.gemini/config/agents/<name>.md`, and adds
+that directory to `~/.gemini/config/agents.json` because Antigravity only finds
+custom agents through that manifest. The manifest is merged: other entries and
+keys are kept, and an entry already naming the directory is left alone. Without
 `--platform` it installs every platform whose configuration directory exists.
 Destination directories are created as needed, unchanged files are left alone,
 and a differing file is refused unless you pass `--force`, which keeps a

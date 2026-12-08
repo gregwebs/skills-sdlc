@@ -82,3 +82,14 @@ A custom agent's `model` accepts only the `inherit`, `pro`, and `flash` tiers.
 A concrete id such as `gemini-4-neon-high` is rejected, so `#AntigravityModel` is
 those three literals and the model behind each tier is whatever the user's
 Antigravity configuration resolves it to.
+
+## Antigravity global agent discovery
+
+Antigravity does not scan `~/.gemini/config/agents/`; a global custom agent is
+discovered only when its directory is listed in `~/.gemini/config/agents.json` as
+`entries[].path`. The installer therefore merges that path into the manifest,
+keeping the entries and keys it does not own. It compares the merged result to
+the file as JSON, so a manifest that already names the directory (absolutely or
+as `~/.gemini/config/agents`) is left byte-for-byte alone and a reinstall is a
+no-op. Unlike an agent file, a differing manifest is not a hand edit to refuse:
+any other entries in it belong to the user's own setup.
