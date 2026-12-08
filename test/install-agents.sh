@@ -134,8 +134,32 @@ assert_file_content "$HOME/.codex/agents/beta.toml" "$EXPECTED_CODEX_BETA"
 assert_file_content "$HOME/.gemini/config/agents/alpha.md" "$EXPECTED_ANTIGRAVITY_ALPHA"
 assert_file_content "$HOME/.gemini/config/agents/beta.md" \
   $'---\nname: beta\ndescription: "Beta agent."\nsubagent: true\nmainAgent: false\n---\n\nBeta body.'
+[ -f "$HOME/.gemini/config/agents.json" ] || fail 'expected antigravity agents.json manifest'
+jq -e --arg path "$HOME/.gemini/config/agents" \
+  '.entries == [{"path": $path}]' "$HOME/.gemini/config/agents.json" >/dev/null ||
+  fail 'unexpected antigravity agents.json content'
 assert_absent "$HOME/.claude/agents/notes.txt"
 assert_absent "$HOME/.claude/agents/gamma.cue"
+
+# Reinstalling preserves existing entries and avoids duplicates in agents.json.
+printf '{"entries":[{"path":"/other/agents"}]}\n' >"$HOME/.gemini/config/agents.json"
+HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity
+jq -e --arg path "$HOME/.gemini/config/agents" \
+  '.entries == [{"path": "/other/agents"}, {"path": $path}]' "$HOME/.gemini/config/agents.json" >/dev/null ||
+  fail 'expected agents.json to preserve existing entries'
+HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity
+jq -e --arg path "$HOME/.gemini/config/agents" \
+  '.entries == [{"path": "/other/agents"}, {"path": $path}]' "$HOME/.gemini/config/agents.json" >/dev/null ||
+  fail 'expected agents.json update to be idempotent'
+
+# A manifest that already names the install directory keeps its other keys and
+# is not rewritten.
+printf '{"version":2,"entries":[{"path":"~/.gemini/config/agents","id":"mine"}]}\n' \
+  >"$HOME/.gemini/config/agents.json"
+HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity
+jq -e '. == {"version": 2, "entries": [{"path": "~/.gemini/config/agents", "id": "mine"}]}' \
+  "$HOME/.gemini/config/agents.json" >/dev/null ||
+  fail 'expected agents.json to keep the entry naming the install directory'
 
 # --- platform selection --------------------------------------------------
 

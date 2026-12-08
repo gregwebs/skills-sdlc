@@ -20,7 +20,7 @@
         "sandbox_mode": "read-only"
     },
     "antigravity": {
-        "model": "gemini-4-neon-high",
+        "model": "pro",
         "tools": [
             "read_file",
             "write_file",

@@ -47,8 +47,8 @@ fails when a checked-in JSON no longer matches its CUE.
 - Installing needs only `jq`; `cue` is needed only to change a definition, and
   CI installs it so stale JSON cannot be merged.
 - The platforms' fields stay visible and typed: `agents/schema.cue` rejects a
-  Codex `sandbox_mode` that is not a real mode and an Antigravity tool name that
-  does not exist.
+  Codex `sandbox_mode` that is not a real mode, an Antigravity tool name that
+  does not exist, and an Antigravity `model` that is not a tier.
 - Installed files are copies, not symlinks, so a source change needs a reinstall
   and a hand edit in a destination is detected (refused without `--force`)
   instead of silently diverging.
@@ -78,7 +78,7 @@ candidate name was impossible. The shipped agents therefore list only CLI names,
 which a live session confirms, and the schema still accepts the App names so a
 definition aimed at the App validates too.
 
-The CLI resolves a `model` tier alias to a concrete model from its own config
-(`flash` to `gemini-4-hydrogen-tiered-high`, `pro` to
-`gemini-4-hydrogen-tiered-xhigh`), so an alias and a model id are both portable
-enough to pin.
+A custom agent's `model` accepts only the `inherit`, `pro`, and `flash` tiers.
+A concrete id such as `gemini-4-neon-high` is rejected, so `#AntigravityModel` is
+those three literals and the model behind each tier is whatever the user's
+Antigravity configuration resolves it to.

@@ -36,12 +36,10 @@ package agents
 	commandExecutionPolicy?: "off" | "auto" | "eager" | "sandbox"
 }
 
-// A tier alias that Antigravity resolves from the user's configuration, or a
-// concrete model id such as gemini-4-neon-high. Aliases outlive the model
-// catalog; ids pin an exact model and thinking level.
-#AntigravityModel:
-	"inherit" | "flash_lite" | "flash" | "pro" |
-		=~"^[a-z][a-z0-9]*(-[a-z0-9]+)+$"
+// The only values a custom agent's `model` accepts. A concrete model id such as
+// gemini-4-neon-high is rejected at load time, so a subagent cannot pin one; the
+// tier an alias resolves to comes from the user's Antigravity configuration.
+#AntigravityModel: "inherit" | "pro" | "flash"
 
 // Antigravity hangs a subagent whose tools list names an unmapped tool, so this
 // list stays short. Extend it only with a name verified in
