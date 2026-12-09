@@ -22,7 +22,8 @@ Artifacts should be passed between sub-agents so they start with a summary of al
 
 Instruct agents to edit artifacts incrementally- that way if an agent's session ends prematurely more information is persisted.
 
-Start every delegation without inherited conversation history using the mpty-context option on the platform.
+Start every delegation without inherited conversation history using the empty-context option on the platform.
+If you are running in Antigravity (you have the `swarm` tool), read [antigravity.md](./antigravity.md).
 Give the sub-agent only its requested action and the artifact or source paths it needs.
 Do not paste the conversation transcript into the delegation prompt.
 
