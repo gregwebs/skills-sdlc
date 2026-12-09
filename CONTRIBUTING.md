@@ -34,6 +34,19 @@ refresh the digest. Parent-scope hashes also detect inserted sibling sections;
 never refresh a digest merely to silence the checker.
 
 
+## Platform notes
+
+Skills are shared by every platform, so keep `SKILL.md` platform-neutral and
+name roles, not agents. Put instructions that only one platform can follow,
+such as its own tool names, in `skills/<skill>/<platform>.md`, named after the
+platform (`antigravity.md`, not `gemini.md`). Route to it from `SKILL.md` with
+one line that names both the platform and a tool only it has:
+
+```
+If you are running in Antigravity (you have the `swarm` tool), read [antigravity.md](./antigravity.md).
+```
+
+
 ## Command interface tests
 
 GitHub App work goes through the bundled wrapper

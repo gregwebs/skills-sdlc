@@ -36,3 +36,15 @@ _Avoid_: agent config, subagent file
 One coding agent whose agent directory this repository installs into: `claude`,
 `codex`, or `antigravity`.
 _Avoid_: provider, backend, target
+
+**Role**:
+A named subagent job that skills delegate to, such as `planner`, `implementer`,
+`coder`, `reviewer`, or `verifier`. An agent definition implements a role on
+each platform.
+_Avoid_: persona, agent type
+
+**Platform note**:
+`skills/<skill>/<platform>.md`: instructions that add to a skill on one
+platform only. The skill's `SKILL.md` routes to it in one line, so other
+platforms never read it.
+_Avoid_: platform override, platform variant
