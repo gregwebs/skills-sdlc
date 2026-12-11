@@ -7,8 +7,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Read the shebang into a variable rather than piping `head` into `grep -q`:
+# `grep -q` exits at the first match, `head` then dies of SIGPIPE, and `pipefail`
+# reports the whole test as a failure (SC2337).
 mapfile -t files < <(git ls-files | while read -r f; do
   [ -f "$f" ] && [ ! -L "$f" ] \
-    && head -1 "$f" | grep -qE '^#!.*(bash|/sh| sh)' && printf '%s\n' "$f"
+    && [[ $(head -1 "$f") =~ ^#!.*(bash|/sh| sh) ]] && printf '%s\n' "$f"
 done)
 shellcheck --severity=warning "${files[@]}"
