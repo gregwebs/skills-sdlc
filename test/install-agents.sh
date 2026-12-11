@@ -26,6 +26,10 @@ assert_output() {
   rg -Fq -- "$2" "$1" || fail "expected output to contain: $2"
 }
 
+assert_no_output() {
+  ! rg -Fq -- "$2" "$1" || fail "expected output not to contain: $2"
+}
+
 assert_failure() {
   if "$@" >"$TEMP_ROOT/output" 2>&1; then
     fail "expected command to fail: $*"
@@ -126,7 +130,9 @@ done
 
 HOME="$TEMP_ROOT/all home"
 mkdir -p "$HOME"
-HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform all
+HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform all >"$TEMP_ROOT/all-output"
+assert_output "$TEMP_ROOT/all-output" 'Installed 6 agent files for claude codex antigravity'
+assert_output "$TEMP_ROOT/all-output" "Registered $HOME/.gemini/config/agents in $HOME/.gemini/config/agents.json"
 assert_file_content "$HOME/.claude/agents/alpha.md" "$EXPECTED_CLAUDE_ALPHA"
 assert_file_content "$HOME/.claude/agents/beta.md" $'---\nname: beta\ndescription: "Beta agent."\nmodel: "sonnet"\n---\n\nBeta body.'
 assert_file_content "$HOME/.codex/agents/alpha.toml" "$EXPECTED_CODEX_ALPHA"
@@ -143,11 +149,17 @@ assert_absent "$HOME/.claude/agents/gamma.cue"
 
 # Reinstalling preserves existing entries and avoids duplicates in agents.json.
 printf '{"entries":[{"path":"/other/agents"}]}\n' >"$HOME/.gemini/config/agents.json"
-HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity
+HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity >"$TEMP_ROOT/manifest-output"
+assert_output "$TEMP_ROOT/manifest-output" \
+  "Registered $HOME/.gemini/config/agents in $HOME/.gemini/config/agents.json"
+assert_no_output "$TEMP_ROOT/manifest-output" 'Installed '
 jq -e --arg path "$HOME/.gemini/config/agents" \
   '.entries == [{"path": "/other/agents"}, {"path": $path}]' "$HOME/.gemini/config/agents.json" >/dev/null ||
   fail 'expected agents.json to preserve existing entries'
-HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity
+HOME="$HOME" "$INSTALLER" --agent-dir "$AGENT_DIR" --platform antigravity >"$TEMP_ROOT/current-output"
+assert_output "$TEMP_ROOT/current-output" 'Agent definitions for antigravity are current in'
+assert_no_output "$TEMP_ROOT/current-output" 'Registered '
+assert_no_output "$TEMP_ROOT/current-output" 'Installed '
 jq -e --arg path "$HOME/.gemini/config/agents" \
   '.entries == [{"path": "/other/agents"}, {"path": $path}]' "$HOME/.gemini/config/agents.json" >/dev/null ||
   fail 'expected agents.json update to be idempotent'

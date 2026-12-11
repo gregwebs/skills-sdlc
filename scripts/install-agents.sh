@@ -311,7 +311,7 @@ for platform in "${selected[@]}"; do
   installed_dirs+=("$install_dir")
 done
 
-written=0
+written_agents=0
 for index in "${!plan_targets[@]}"; do
   target="${plan_targets[$index]}"
   source="${plan_sources[$index]}"
@@ -324,15 +324,16 @@ for index in "${!plan_targets[@]}"; do
     echo "Backed up $target to $backup" >&2
   fi
   run cp "$source" "$target"
-  written=$((written + 1))
+  written_agents=$((written_agents + 1))
 done
 
 # The manifest is merged, not replaced, so it never needs --force: a differing
 # destination here is the user's existing list of agent directories.
+manifest_registered=false
 if [ -n "$antigravity_manifest_source" ] &&
   ! manifest_is_current "$antigravity_manifest_target" "$antigravity_manifest_source"; then
   run cp "$antigravity_manifest_source" "$antigravity_manifest_target"
-  written=$((written + 1))
+  manifest_registered=true
 fi
 
 destinations="${installed_dirs[0]}"
@@ -341,8 +342,14 @@ for dir in ${installed_dirs[@]+"${installed_dirs[@]:1}"}; do
 done
 if "$DRY_RUN"; then
   echo "Dry run complete for $destinations"
-elif [ "$written" -eq 0 ]; then
-  echo "Agent definitions for ${selected[*]} are current in $destinations"
 else
-  echo "Installed ${written} agent files for ${selected[*]} in $destinations"
+  if [ "$written_agents" -gt 0 ]; then
+    echo "Installed ${written_agents} agent files for ${selected[*]} in $destinations"
+  fi
+  if "$manifest_registered"; then
+    echo "Registered $ANTIGRAVITY_INSTALL_DIR in $antigravity_manifest_target"
+  fi
+  if [ "$written_agents" -eq 0 ] && ! "$manifest_registered"; then
+    echo "Agent definitions for ${selected[*]} are current in $destinations"
+  fi
 fi
