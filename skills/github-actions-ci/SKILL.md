@@ -12,19 +12,21 @@ GitHub App authentication when local App credentials are available.
 
 ## Monitor checks
 
-Run one of these stable command shapes from the repository root:
+Script paths here are relative to the directory containing this SKILL.md; the
+GitHub App wrapper is in the sibling `github-app` skill. Run them by absolute
+path, from the repository root, in one of these stable command shapes:
 
 ```sh
-${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh
-${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh --wait
-${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh --job JOB --wait
-${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh --job JOB --wait COMMIT
+scripts/check-ci-runs.sh
+scripts/check-ci-runs.sh --wait
+scripts/check-ci-runs.sh --job JOB --wait
+scripts/check-ci-runs.sh --job JOB --wait COMMIT
 ```
 
 The stable approval prefix is:
 
 ```text
-${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh
+scripts/check-ci-runs.sh
 ```
 
 ## Several check runs share a name
@@ -61,32 +63,32 @@ failed jobs for the workflow run with the GitHub App wrapper, which runs `gh` as
 the App:
 
 ```sh
-${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh run rerun RUN_ID --failed
+../github-app/scripts/gh-app.sh run rerun RUN_ID --failed
 ```
 
 The stable approval prefix is:
 
 ```text
-${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh
+../github-app/scripts/gh-app.sh
 ```
 
 Use the workflow run ID from the failed job URL. This reruns only failed jobs;
 it does not create a new workflow run or rerun successful jobs. Monitor the
 replacement checks with
-`${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh --wait COMMIT`.
+`scripts/check-ci-runs.sh --wait COMMIT`.
 
 ## Cancel runs
 
 Cancel a workflow run by its run ID with the GitHub App wrapper:
 
 ```sh
-${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh run cancel RUN_ID
+../github-app/scripts/gh-app.sh run cancel RUN_ID
 ```
 
 Add `--force` when a normal cancel is not taking effect:
 
 ```sh
-${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh run cancel RUN_ID --force
+../github-app/scripts/gh-app.sh run cancel RUN_ID --force
 ```
 
 Both share the rerun command's stable approval prefix. Get the
@@ -141,7 +143,7 @@ commit green from a `--job` run alone, and on a PR cross-check
 On failure:
 
 1. Open the printed job URL, or read the job log with
-   `${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh run view --job JOB_ID --log`.
+   `../github-app/scripts/gh-app.sh run view --job JOB_ID --log`.
 2. Identify the first substantive failing step; ignore teardown noise caused by
    the failure.
 3. Reproduce with the repository's documented local command when the host

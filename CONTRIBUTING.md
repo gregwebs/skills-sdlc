@@ -49,31 +49,36 @@ If you are running in Antigravity (you have the `swarm` tool), read [antigravity
 
 ## Command interface tests
 
-GitHub App work goes through the bundled wrapper
-`${CLAUDE_SKILL_DIR}/scripts/gh-app.sh`, which exports an App installation
-token and runs `gh` unchanged. Pushes, which `gh` has no command for, use
-`${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh`, which mints the same token and
-carries the branch guards. Sibling skills call them as
-`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh` and
-`.../gh-app-push.sh`, paths that resolve both in this repository and in
-installed skill directories. Issue dependencies and
+Skills name bundled scripts by a path relative to their skill directory, for
+example `scripts/gh-app.sh`, and state that once. Never use a repository-local
+(`./scripts/...`) or absolute path, or `${CLAUDE_SKILL_DIR}`: only Claude
+expands it, and these skills are shared with other harnesses. The exception is
+`allowed-tools`, Claude's permission syntax, which keeps the placeholder.
+`./test/repository-interface.sh` enforces this.
+
+GitHub App work goes through the bundled wrapper `scripts/gh-app.sh`, which
+exports an App installation token and runs `gh` unchanged. Pushes, which `gh`
+has no command for, use `scripts/gh-app-push.sh`, which mints the same token
+and carries the branch guards. Sibling skills call them as
+`../github-app/scripts/gh-app.sh` and `.../gh-app-push.sh`, paths that resolve
+both in this repository and in installed skill directories. Issue dependencies and
 sub-issues, which `gh` has no command for, use the bundled
 `gh-app-issue-dependency.sh` and `gh-app-issue-sub-issue.sh`. See
 [ADR 0001](docs/adr/0001-gh-cli-instead-of-rest-scripts.md). The
 GitHub Actions skill exposes its bundled checker directly through
-`${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh`, so target repositories do not
+`scripts/check-ci-runs.sh`, so target repositories do not
 need to provide a wrapper. The Verus skill exposes its cheat checker the same
-way, as `${CLAUDE_SKILL_DIR}/scripts/check-verus-cheats.sh`; it compares the
+way, as `scripts/check-verus-cheats.sh`; it compares the
 pre-edit and current files and needs no Verus installation. That skill is
 Rust-specific and lives at `skills/rust/verus`, which `./scripts/install-skills.sh`
 skips because it only links top-level skill directories. Smoke-test these
 interfaces with:
 
 ```text
-/github-app        -> bundled ${CLAUDE_SKILL_DIR}/scripts/gh-app.sh -> gh
-                 -> bundled ${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh -> git push
-/github-actions-ci -> bundled ${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh
-/verus             -> bundled ${CLAUDE_SKILL_DIR}/scripts/check-verus-cheats.sh
+/github-app        -> bundled scripts/gh-app.sh -> gh
+                   -> bundled scripts/gh-app-push.sh -> git push
+/github-actions-ci -> bundled scripts/check-ci-runs.sh
+/verus             -> bundled scripts/check-verus-cheats.sh
 ```
 
 ```sh
