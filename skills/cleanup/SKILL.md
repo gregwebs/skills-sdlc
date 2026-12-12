@@ -48,9 +48,12 @@ git branch -d <branch>    # -D only if a squash merge makes the check moot
 Delete the remote branch with the configured access path, then verify:
 
 ```sh
-git push <remote> --delete <branch>            # or the github-app wrapper's push
+git push <remote> --delete <branch>            # or the App push script, always origin
 git ls-remote --heads <remote> <branch>        # expect no output
 ```
+
+The App push script refuses `main` and the default branch; a raw `gh api` ref
+delete bypasses that guard.
 
 Some projects keep the branch for a stacked PR's base, or delete remotely on
 merge already. Check before pushing a delete.

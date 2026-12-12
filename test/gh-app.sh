@@ -19,11 +19,12 @@ fi
 WORK=$(mktemp -d "$TEMP_ROOT/skills-sdlc-gh-app.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
-# The real wrapper and token script; a later gh_app_curl definition replaces
-# only the HTTP call of the mint.
+# The real wrapper, the push script it delegates to, and the token script; a
+# later gh_app_curl definition replaces only the HTTP call of the mint.
 SCRIPTS="$WORK/scripts"
 mkdir -p "$SCRIPTS"
 cp "$REPOSITORY_ROOT/skills/github-app/scripts/gh-app.sh" \
+  "$REPOSITORY_ROOT/skills/github-app/scripts/gh-app-push.sh" \
   "$REPOSITORY_ROOT/skills/github-app/scripts/gh-app-token.sh" "$SCRIPTS/"
 cat >>"$SCRIPTS/gh-app-token.sh" <<'EOF'
 gh_app_curl() {
@@ -33,6 +34,7 @@ gh_app_curl() {
 }
 EOF
 WRAPPER="$SCRIPTS/gh-app.sh"
+PUSH="$SCRIPTS/gh-app-push.sh"
 
 mkdir -p "$WORK/bin"
 cat >"$WORK/bin/gh" <<'EOF'
@@ -55,6 +57,7 @@ export PATH="$WORK/bin:$PATH"
 export HOME="$WORK/home" XDG_CACHE_HOME="$WORK/cache" GITHUB_APP_SECRETS_DIR="$SECRETS"
 export MINT_LOG="$WORK/mint.log" GH_ARGS_LOG="$WORK/gh-args.log" GH_TOKEN_LOG="$WORK/gh-token.log"
 export GIT_LOG="$WORK/git-args.log" GIT_TOKEN_LOG="$WORK/git-token.log" GIT_ENV_LOG="$WORK/git-env.log"
+export GIT_LS_LOG="$WORK/git-ls-remote-args.log" GIT_LS_ENV_LOG="$WORK/git-ls-remote-env.log"
 export MINT_STATUS=0 GH_STATUS=0
 MINTED_BODY='{"token":"minted-token","expires_at":"2099-01-01T00:00:00Z"}'
 export MINT_BODY="$MINTED_BODY"
@@ -62,18 +65,32 @@ unset GH_TOKEN GITHUB_TOKEN
 CACHE_FILE="$XDG_CACHE_HOME/gh-app/token.123"
 MINTED_EXPIRY=4070908800 # 2099-01-01T00:00:00Z
 
-run_wrapper() {
+run_tool() {
+  local tool="$1"
+  shift
   : >"$MINT_LOG"
   : >"$GH_ARGS_LOG"
   : >"$GH_TOKEN_LOG"
   : >"$GIT_LOG"
   : >"$GIT_TOKEN_LOG"
   : >"$GIT_ENV_LOG"
+  : >"$GIT_LS_LOG"
+  : >"$GIT_LS_ENV_LOG"
   last_status=0
-  "$WRAPPER" "$@" >"$WORK/out" 2>"$WORK/err" || last_status=$?
+  "$tool" "$@" >"$WORK/out" 2>"$WORK/err" || last_status=$?
   if grep -Fq -e minted-token -e cached-token "$WORK/out" "$WORK/err"; then
     fail "token leaked to command output"
   fi
+}
+
+run_wrapper() {
+  run_tool "$WRAPPER" "$@"
+}
+
+# The push script is the interface of its own; most cases below go through
+# gh-app.sh, which only delegates, so one set exercises it directly.
+run_push() {
+  run_tool "$PUSH" "$@"
 }
 
 expect_status() {
@@ -348,10 +365,15 @@ for arg in "$@"; do
     printf '%s\n' "${GIT_CONFIG_GLOBAL:-unset}|${GIT_CONFIG_NOSYSTEM:-unset}" >>"$GIT_ENV_LOG"
     break
   fi
+  if [ "$arg" = ls-remote ]; then
+    printf '%s\n' "$@" '--end--' >>"$GIT_LS_LOG"
+    printf '%s\n' "${GH_TOKEN:-unset}|${GIT_CONFIG_GLOBAL:-unset}|${GIT_CONFIG_NOSYSTEM:-unset}" >>"$GIT_LS_ENV_LOG"
+  fi
 done
 exec "$REAL_GIT" "$@"
 EOF
 chmod +x "$WORK/bin/git"
+export RECORDING_GIT="$WORK/bin/git"
 
 REPO="$WORK/repo" ORIGIN="$WORK/origin.git"
 git init -q --bare "$ORIGIN"
@@ -403,8 +425,276 @@ git -C "$REPO" -c user.name=test -c user.email=test@example.com commit -q --allo
 (cd "$REPO" && run_wrapper git push --force-with-lease && expect_status 0) || exit 1
 [ "$(git -C "$ORIGIN" rev-parse refs/heads/feature)" = "$(git -C "$REPO" rev-parse HEAD)" ] \
   || fail "--force-with-lease did not update origin"
+grep -Fq -- '--force-with-lease' "$GIT_LOG" || fail "--force-with-lease did not reach git"
+
+# -u and --set-upstream are accepted as no-ops: the push always sets the
+# upstream, so they must not reach git and change the invocation.
+for flag in -u --set-upstream; do
+  (cd "$REPO" && run_wrapper git push "$flag" && expect_status 0) || exit 1
+  [ "$(cat "$GIT_LOG")" = "$(printf '%s\n' -C "$REPO" \
+    -c credential.helper= \
+    -c 'credential.https://github.com.helper=!gh auth git-credential' \
+    -c credential.https://github.com.username=x-access-token \
+    push --set-upstream origin "refs/heads/feature:refs/heads/feature" --end--)" ] \
+    || fail "git push $flag changed the invocation:"$'\n'"$(cat "$GIT_LOG")"
+done
+
+# --force and -f are forwarded to git rather than dropped. Each amend gets its
+# own message and the same fixed committer date, so its hash differs from the
+# pre-amend one even within the same second; an unchanged hash would let an
+# already-up-to-date push pass for the force rewrite under test.
+for flag in --force -f; do
+  before_amend=$(git -C "$REPO" rev-parse HEAD)
+  GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git -C "$REPO" \
+    -c user.name=test -c user.email=test@example.com \
+    commit -q --allow-empty --amend -m "rewritten by $flag"
+  after_amend=$(git -C "$REPO" rev-parse HEAD)
+  [ "$after_amend" != "$before_amend" ] \
+    || fail "git push $flag fixture: the amend did not change the commit"
+  (cd "$REPO" && run_wrapper git push "$flag" && expect_status 0) || exit 1
+  [ "$(cat "$GIT_LOG")" = "$(printf '%s\n' -C "$REPO" \
+    -c credential.helper= \
+    -c 'credential.https://github.com.helper=!gh auth git-credential' \
+    -c credential.https://github.com.username=x-access-token \
+    push --set-upstream "$flag" origin "refs/heads/feature:refs/heads/feature" --end--)" ] \
+    || fail "git push $flag did not reach git:"$'\n'"$(cat "$GIT_LOG")"
+  [ "$(git -C "$ORIGIN" rev-parse refs/heads/feature)" = "$after_amend" ] \
+    || fail "git push $flag did not update origin"
+  [ "$(git -C "$ORIGIN" rev-parse refs/heads/feature)" != "$before_amend" ] \
+    || fail "git push $flag did not rewrite origin"
+done
+
+# Two force flags are refused: keeping only the last one would turn a
+# --force --force-with-lease push into a lease check that refuses it.
+for args in 'git push --force --force-with-lease' 'git push -f --force-with-lease'; do
+  # shellcheck disable=SC2086 # split the case into words on purpose
+  (cd "$REPO" && run_wrapper $args && expect_status 2 && expect_mints 0) || exit 1
+  grep -Fq 'at most one force flag' "$WORK/err" \
+    || fail "$args lacked the repeated-force diagnostic: $(cat "$WORK/err")"
+done
+# An empty delete target must not read as "no delete": on an attached branch
+# that used to fall through to a normal push and publish the branch.
+before_delete=$(git -C "$ORIGIN" rev-parse refs/heads/feature)
+git -C "$REPO" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m unpushed
+(cd "$REPO" && run_wrapper git push --delete '' && expect_status 2 && expect_mints 0) || exit 1
+grep -Fq 'unsupported branch name to delete' "$WORK/err" || fail "empty --delete lacked diagnostic"
+[ "$(git -C "$ORIGIN" rev-parse refs/heads/feature)" = "$before_delete" ] \
+  || fail "empty --delete pushed feature"
+git -C "$REPO" reset -q --hard HEAD~1
 
 git -C "$REPO" switch -q --detach
 (cd "$REPO" && run_wrapper git push && expect_status 2 && expect_mints 0) || exit 1
+
+# --delete removes one named remote branch, needs no checked-out branch, and
+# carries the same credential and config isolation as a push. The fixture
+# remote's default is set with `git symbolic-ref HEAD`, so every push stays
+# local. A stale local origin/HEAD pointing elsewhere must not be consulted.
+git -C "$ORIGIN" symbolic-ref HEAD refs/heads/main
+git -C "$REPO" push -q "$ORIGIN" refs/heads/main:refs/heads/main refs/heads/feature:refs/heads/feature
+git -C "$REPO" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+(cd "$REPO" && run_wrapper git push --delete feature && expect_status 0) || exit 1
+[ "$(cat "$GIT_TOKEN_LOG")" = minted-token ] \
+  || fail "delete did not carry the App token: $(cat "$GIT_TOKEN_LOG")"
+[ "$(cat "$GIT_ENV_LOG")" = '/dev/null|1' ] \
+  || fail "delete did not isolate git config: $(cat "$GIT_ENV_LOG")"
+[ "$(cat "$GIT_LOG")" = "$(printf '%s\n' -C "$REPO" \
+  -c credential.helper= \
+  -c 'credential.https://github.com.helper=!gh auth git-credential' \
+  -c credential.https://github.com.username=x-access-token \
+  push origin :refs/heads/feature --end--)" ] \
+  || fail "unexpected git delete invocation:"$'\n'"$(cat "$GIT_LOG")"
+# The default branch is resolved by asking the remote, and the branch to delete
+# must exist there, both with the same isolation.
+[ "$(cat "$GIT_LS_LOG")" = "$(printf '%s\n' -C "$REPO" \
+  -c credential.helper= \
+  -c 'credential.https://github.com.helper=!gh auth git-credential' \
+  -c credential.https://github.com.username=x-access-token \
+  ls-remote --symref origin HEAD --end-- \
+  -C "$REPO" \
+  -c credential.helper= \
+  -c 'credential.https://github.com.helper=!gh auth git-credential' \
+  -c credential.https://github.com.username=x-access-token \
+  ls-remote --heads origin refs/heads/feature --end--)" ] \
+  || fail "unexpected default-branch or exact-ref lookup:"$'\n'"$(cat "$GIT_LS_LOG")"
+[ "$(cat "$GIT_LS_ENV_LOG")" = "$(printf '%s\n' 'minted-token|/dev/null|1' 'minted-token|/dev/null|1')" ] \
+  || fail "a lookup lacked the token or config isolation: $(cat "$GIT_LS_ENV_LOG")"
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/feature >/dev/null && fail "feature was not deleted"
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/main >/dev/null || fail "deleting feature removed main"
+
+# A local pushurl sends the delete somewhere other than the origin whose default
+# branch was read: refuse before minting, and leave both repositories alone.
+PUSH_ORIGIN="$WORK/push-origin.git"
+git init -q --bare "$PUSH_ORIGIN"
+git -C "$PUSH_ORIGIN" symbolic-ref HEAD refs/heads/main
+git -C "$REPO" push -q "$ORIGIN" refs/heads/feature:refs/heads/feature
+git -C "$REPO" push -q "$PUSH_ORIGIN" refs/heads/feature:refs/heads/feature
+git -C "$REPO" config remote.origin.pushurl "$PUSH_ORIGIN"
+(cd "$REPO" && run_wrapper git push --delete feature && expect_status 2 && expect_mints 0) || exit 1
+grep -Fq 'redirects pushes away from its fetch URL' "$WORK/err" \
+  || fail "a differing pushurl lacked diagnostic: $(cat "$WORK/err")"
+[ ! -s "$GIT_LOG" ] || fail "a differing pushurl still pushed: $(cat "$GIT_LOG")"
+[ "$(git -C "$ORIGIN" rev-parse refs/heads/feature)" = "$(git -C "$REPO" rev-parse refs/heads/feature)" ] \
+  || fail "a differing pushurl deleted from the fetch repository"
+[ "$(git -C "$PUSH_ORIGIN" rev-parse refs/heads/feature)" = "$(git -C "$REPO" rev-parse refs/heads/feature)" ] \
+  || fail "a differing pushurl deleted from the push repository"
+git -C "$REPO" config --unset remote.origin.pushurl
+
+# A local url.*.pushInsteadOf rewrite sends pushes to another repository just as
+# a pushurl does, without naming a pushurl: refuse before minting, and leave
+# both repositories' branches alone.
+PUSH_INSTEAD_ORIGIN="$WORK/push-instead-of-origin.git"
+git init -q --bare "$PUSH_INSTEAD_ORIGIN"
+git -C "$PUSH_INSTEAD_ORIGIN" symbolic-ref HEAD refs/heads/main
+git -C "$REPO" push -q "$PUSH_INSTEAD_ORIGIN" refs/heads/feature:refs/heads/feature
+git -C "$REPO" config "url.$PUSH_INSTEAD_ORIGIN.pushInsteadOf" "$ORIGIN"
+(cd "$REPO" && run_wrapper git push --delete feature && expect_status 2 && expect_mints 0) || exit 1
+grep -Fq 'redirects pushes away from its fetch URL' "$WORK/err" \
+  || fail "a pushInsteadOf rewrite lacked diagnostic: $(cat "$WORK/err")"
+[ ! -s "$GIT_LOG" ] || fail "a pushInsteadOf rewrite still pushed: $(cat "$GIT_LOG")"
+for repository in "$ORIGIN" "$PUSH_INSTEAD_ORIGIN"; do
+  [ "$(git -C "$repository" rev-parse refs/heads/feature)" \
+    = "$(git -C "$REPO" rev-parse refs/heads/feature)" ] \
+    || fail "a pushInsteadOf rewrite deleted feature from $repository"
+done
+git -C "$REPO" config --remove-section "url.$PUSH_INSTEAD_ORIGIN"
+
+# A config read that fails is not a config with no redirect: the wrapper cannot
+# establish where the delete would land, so it refuses before minting.
+CONFIG_FAIL_BIN="$WORK/config-fail-bin"
+mkdir -p "$CONFIG_FAIL_BIN"
+cat >"$CONFIG_FAIL_BIN/git" <<'EOF'
+#!/usr/bin/env bash
+# Test double: every call but config is passed to the recording double.
+for arg in "$@"; do
+  if [ "$arg" = config ]; then
+    echo 'fatal: fixture config read failure' >&2
+    exit 128
+  fi
+done
+exec "$RECORDING_GIT" "$@"
+EOF
+chmod +x "$CONFIG_FAIL_BIN/git"
+(cd "$REPO" && PATH="$CONFIG_FAIL_BIN:$PATH" run_wrapper git push --delete feature \
+  && expect_status 2 && expect_mints 0) || exit 1
+grep -Fq 'cannot read local git config' "$WORK/err" \
+  || fail "a failed config read lacked diagnostic: $(cat "$WORK/err")"
+[ ! -s "$GIT_LOG" ] || fail "a failed config read still pushed: $(cat "$GIT_LOG")"
+
+# main is refused whatever the remote's default is: here it is trunk.
+git -C "$ORIGIN" symbolic-ref HEAD refs/heads/trunk
+git -C "$REPO" push -q "$ORIGIN" refs/heads/main:refs/heads/trunk
+for spec in \
+  'git push --delete main|refusing to delete main' \
+  'git push --delete|--delete needs a branch name' \
+  'git push --delete feature:main|unsupported branch name to delete: feature:main' \
+  'git push --delete refs/heads/main|refusing to delete main' \
+  'git push -d main|refusing to delete main'; do
+  args=${spec%%|*}
+  # shellcheck disable=SC2086 # split the case into words on purpose
+  (cd "$REPO" && run_wrapper $args && expect_status 2 && expect_mints 0) || exit 1
+  grep -Fq -- "${spec#*|}" "$WORK/err" || fail "$args lacked its diagnostic: $(cat "$WORK/err")"
+done
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/main >/dev/null || fail "a refused delete removed main"
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/trunk >/dev/null || fail "a refused delete removed trunk"
+
+# A force flag alongside --delete is refused rather than ignored.
+(cd "$REPO" && run_wrapper git push --delete feature --force && expect_status 2 && expect_mints 0) || exit 1
+grep -Fq 'cannot be combined with --delete' "$WORK/err" \
+  || fail "--force with --delete lacked diagnostic: $(cat "$WORK/err")"
+
+# The remote's default is refused even though the local origin/HEAD names
+# main, and again once that local ref is gone.
+git -C "$REPO" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+(cd "$REPO" && run_wrapper git push --delete trunk && expect_status 2) || exit 1
+grep -Fq 'refusing to delete trunk' "$WORK/err" \
+  || fail "deleting the remote default branch lacked diagnostic"
+git -C "$REPO" symbolic-ref --delete refs/remotes/origin/HEAD
+(cd "$REPO" && run_wrapper git push --delete trunk && expect_status 2) || exit 1
+grep -Fq 'refusing to delete trunk' "$WORK/err" \
+  || fail "deleting the remote default without a local origin/HEAD lacked diagnostic"
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/trunk >/dev/null || fail "trunk was deleted"
+
+# An unborn remote HEAD cannot name a default branch: fail closed, delete nothing.
+git -C "$REPO" push -q "$ORIGIN" refs/heads/feature:refs/heads/feature
+git -C "$ORIGIN" symbolic-ref HEAD refs/heads/never-created
+(cd "$REPO" && run_wrapper git push --delete feature && expect_status 2) || exit 1
+grep -Fq 'cannot determine the default branch' "$WORK/err" \
+  || fail "an undeterminable default branch did not fail closed: $(cat "$WORK/err")"
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/feature >/dev/null \
+  || fail "an undeterminable default branch deleted feature"
+[ ! -s "$GIT_LOG" ] || fail "an undeterminable default branch still pushed: $(cat "$GIT_LOG")"
+
+# With a default branch again, a non-default branch deletes.
+git -C "$ORIGIN" symbolic-ref HEAD refs/heads/main
+(cd "$REPO" && run_wrapper git push --delete feature && expect_status 0) || exit 1
+git -C "$ORIGIN" rev-parse -q --verify refs/heads/feature >/dev/null && fail "feature was not deleted"
+
+# git matches a delete refspec by suffix, so ":refs/heads/feature" also matches
+# a branch literally named refs/heads/feature. Without that branch, the wrapper
+# must refuse rather than let the delete reach the nested ref.
+NESTED_REPO="$WORK/nested-repo" NESTED_ORIGIN="$WORK/nested-origin.git"
+git init -q --bare "$NESTED_ORIGIN"
+git init -q "$NESTED_REPO"
+git -C "$NESTED_REPO" symbolic-ref HEAD refs/heads/main
+git -C "$NESTED_REPO" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m init
+git -C "$NESTED_REPO" remote add origin "$NESTED_ORIGIN"
+git -C "$NESTED_REPO" push -q "$NESTED_ORIGIN" \
+  refs/heads/main:refs/heads/main refs/heads/main:refs/heads/refs/heads/feature
+git -C "$NESTED_ORIGIN" symbolic-ref HEAD refs/heads/main
+(cd "$NESTED_REPO" && run_wrapper git push --delete feature && expect_status 2) || exit 1
+grep -Fq 'origin has no branch feature' "$WORK/err" \
+  || fail "a name matching only a nested ref lacked diagnostic: $(cat "$WORK/err")"
+[ ! -s "$GIT_LOG" ] || fail "a name matching only a nested ref still pushed: $(cat "$GIT_LOG")"
+git -C "$NESTED_ORIGIN" rev-parse -q --verify refs/heads/refs/heads/feature >/dev/null \
+  || fail "--delete feature removed the branch named refs/heads/feature"
+git -C "$NESTED_ORIGIN" rev-parse -q --verify refs/heads/main >/dev/null || fail "main was deleted"
+
+# An exact-ref lookup that fails says nothing about what the remote holds. It
+# must not read as "no such branch": git's suffix-matched delete would still
+# reach the remote. The double below fails only the --heads lookup and passes
+# every other call to the recording double, so the earlier lookups succeed.
+LOOKUP_FAIL_BIN="$WORK/lookup-fail-bin"
+mkdir -p "$LOOKUP_FAIL_BIN"
+cat >"$LOOKUP_FAIL_BIN/git" <<'EOF'
+#!/usr/bin/env bash
+# Test double: the exact-ref lookup fails, every other call is passed on.
+case " $* " in
+  *' ls-remote --heads '*) echo 'fatal: fixture lookup failure' >&2; exit 128 ;;
+esac
+exec "$RECORDING_GIT" "$@"
+EOF
+chmod +x "$LOOKUP_FAIL_BIN/git"
+git -C "$NESTED_REPO" push -q "$NESTED_ORIGIN" refs/heads/main:refs/heads/feature
+(cd "$NESTED_REPO" && PATH="$LOOKUP_FAIL_BIN:$PATH" run_wrapper git push --delete feature \
+  && expect_status 2) || exit 1
+grep -Fq 'cannot look up branch feature on origin' "$WORK/err" \
+  || fail "a failed exact-ref lookup lacked diagnostic: $(cat "$WORK/err")"
+grep -Fq 'fatal: fixture lookup failure' "$WORK/err" \
+  || fail "a failed exact-ref lookup hid git's error: $(cat "$WORK/err")"
+! grep -Fq 'origin has no branch feature' "$WORK/err" \
+  || fail "a failed exact-ref lookup was reported as a missing branch: $(cat "$WORK/err")"
+[ ! -s "$GIT_LOG" ] || fail "a failed exact-ref lookup still pushed: $(cat "$GIT_LOG")"
+git -C "$NESTED_ORIGIN" rev-parse -q --verify refs/heads/feature >/dev/null \
+  || fail "a failed exact-ref lookup deleted feature"
+
+# gh-app-push.sh is usable on its own, not only through the delegation in
+# gh-app.sh. It pushes the current branch with an upstream and deletes a
+# branch, with the same token and config isolation.
+git -C "$NESTED_REPO" switch -q -c standalone
+git -C "$NESTED_REPO" push -q "$NESTED_ORIGIN" refs/heads/main:refs/heads/standalone
+(cd "$NESTED_REPO" && run_push -u && expect_status 0) || exit 1
+[ "$(git -C "$NESTED_ORIGIN" rev-parse refs/heads/standalone)" = "$(git -C "$NESTED_REPO" rev-parse HEAD)" ] \
+  || fail "gh-app-push.sh did not push the branch"
+[ "$(git -C "$NESTED_REPO" rev-parse --abbrev-ref 'standalone@{upstream}')" = origin/standalone ] \
+  || fail "gh-app-push.sh did not set the upstream"
+[ "$(cat "$GIT_ENV_LOG")" = '/dev/null|1' ] \
+  || fail "gh-app-push.sh did not isolate git config: $(cat "$GIT_ENV_LOG")"
+(cd "$NESTED_REPO" && run_push --delete standalone && expect_status 0) || exit 1
+git -C "$NESTED_ORIGIN" rev-parse -q --verify refs/heads/standalone >/dev/null \
+  && fail "gh-app-push.sh did not delete the branch"
+
+# The delegation keeps its old interface and refuses every other git command.
+(cd "$REPO" && run_wrapper git status && expect_status 2 && expect_mints 0) || exit 1
+grep -Fq "only 'git push' is supported" "$WORK/err" || fail "git status lacked its diagnostic"
 
 echo 'gh-app test passed'
