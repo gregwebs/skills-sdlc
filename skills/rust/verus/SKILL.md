@@ -67,11 +67,12 @@ reach it, and what lemma would. That is the handoff a human needs.
 
 ## 3. Cheat check
 
-Both checks must pass before you report success.
+Both checks must pass before you report success. The script path is relative to
+the directory containing this SKILL.md; run it by absolute path.
 
 ```sh
 verus FILE.rs --no-cheating
-${CLAUDE_SKILL_DIR}/scripts/check-verus-cheats.sh BASELINE FILE.rs
+scripts/check-verus-cheats.sh BASELINE FILE.rs
 ```
 
 `--no-cheating` rejects `assume`, `admit`, `external_body`, and

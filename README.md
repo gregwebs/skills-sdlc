@@ -223,7 +223,11 @@ This will not work on Claude Code for the Web (cloud) because they block Github 
 ### Github Actions CI
 
 There is a [/github-actions-ci](./skills/github-actions-ci/SKILL.md) skill for the purpose of not asking for permission to interact with github actions.
-Its check-run helper is bundled and allow-listed with `${CLAUDE_SKILL_DIR}`, so
-the repository being checked does not need its own CI wrapper script.
+Its check-run helper is bundled with the skill, so the repository being checked
+does not need its own CI wrapper script.
+
+Skills name bundled scripts relative to their skill directory, such as
+`scripts/check-ci-runs.sh`, so the path resolves in every harness. Only the
+`allowed-tools` permission lines use Claude's `${CLAUDE_SKILL_DIR}`.
 
 Note that in Codex skills cannot allow list tools- you need to add things allowed by the skill to the permission rules.

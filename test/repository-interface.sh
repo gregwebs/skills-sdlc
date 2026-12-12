@@ -195,6 +195,78 @@ text
   rm -rf "$fixture_root"
 }
 
+# Skill instructions without the allowed-tools permission lines, which keep
+# Claude's ${CLAUDE_SKILL_DIR} placeholder.
+skill_instructions() {
+  rg --no-filename -v '^(allowed-tools:|[[:space:]]+- Bash\()' "$@" || true
+}
+
+# Prints each place a SKILL.md under $1 names a bundled script other than by a
+# path relative to its own skill directory, and returns 1 if there is one.
+# Only the relative form resolves in every harness; ${CLAUDE_SKILL_DIR} is
+# expanded by Claude alone.
+bundled_script_violations() {
+  local skills_root="$1" skill skill_dir instructions reference names status=0
+  names=$(find "$skills_root" -path '*/scripts/*.sh' -type f -exec basename {} \; | LC_ALL=C sort -u)
+  while IFS= read -r skill; do
+    skill_dir=$(dirname "$skill")
+    instructions=$(skill_instructions "$skill")
+    # shellcheck disable=SC2016
+    if printf '%s\n' "$instructions" | rg -Fq 'CLAUDE_SKILL_DIR'; then
+      echo "$skill: \${CLAUDE_SKILL_DIR} outside allowed-tools"
+      status=1
+    fi
+    while IFS= read -r reference; do
+      [ -n "$reference" ] || continue
+      printf '%s\n' "$names" | rg -Fxq -- "${reference##*/}" || continue
+      case "$reference" in
+        /* | ./* | '~'* | '$'*) ;;
+        *) [ -f "$skill_dir/$reference" ] && continue ;;
+      esac
+      echo "$skill: $reference"
+      status=1
+    done < <(printf '%s\n' "$instructions" | rg -o '[^[:space:]`("]*scripts/[A-Za-z0-9_.-]+\.sh' || true)
+  done < <(find "$skills_root" -name SKILL.md -type f)
+  return "$status"
+}
+
+assert_bundled_script_fixture() {
+  local expected="$1" root="$2" body="$3"
+  write_fixture "$root/caller/SKILL.md" "$body"
+  if bundled_script_violations "$root" >/dev/null; then
+    [ "$expected" = pass ] || fail "expected bundled script reference to fail: $body"
+  else
+    [ "$expected" = fail ] || fail "expected bundled script reference to pass: $body"
+  fi
+}
+
+run_bundled_script_fixtures() {
+  local root
+  root=$(mktemp -d "$TEMP_ROOT/skills-sdlc-scripts.XXXXXX")
+  trap 'rm -rf "$root"' EXIT
+  mkdir -p "$root/caller/scripts" "$root/github-app/scripts"
+  : >"$root/caller/scripts/own.sh"
+  : >"$root/github-app/scripts/gh-app.sh"
+  # shellcheck disable=SC2016
+  {
+    assert_bundled_script_fixture pass "$root" $'Run `scripts/own.sh`.\n'
+    assert_bundled_script_fixture pass "$root" $'Run `../github-app/scripts/gh-app.sh`.\n'
+    assert_bundled_script_fixture pass "$root" \
+      $'---\nallowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/own.sh *)\n---\nRun `scripts/own.sh`.\n'
+    assert_bundled_script_fixture pass "$root" \
+      $'---\nallowed-tools:\n  - Bash(${CLAUDE_SKILL_DIR}/scripts/own.sh *)\n---\n'
+    assert_bundled_script_fixture fail "$root" $'Run `./scripts/own.sh`.\n'
+    assert_bundled_script_fixture fail "$root" $'Run `/opt/skills/caller/scripts/own.sh`.\n'
+    assert_bundled_script_fixture fail "$root" $'Run `~/.agent/skills/caller/scripts/own.sh`.\n'
+    assert_bundled_script_fixture fail "$root" $'Run `${CLAUDE_SKILL_DIR}/scripts/own.sh`.\n'
+    assert_bundled_script_fixture fail "$root" $'`${CLAUDE_SKILL_DIR}` is this directory.\n'
+    assert_bundled_script_fixture fail "$root" $'Run `scripts/gh-app.sh`.\n'
+    assert_bundled_script_fixture fail "$root" $'Run `skills/github-app/scripts/gh-app.sh`.\n'
+  }
+  trap - EXIT
+  rm -rf "$root"
+}
+
 if [ -d /private/tmp ]; then
   TEMP_ROOT=/private/tmp
 else
@@ -202,6 +274,9 @@ else
 fi
 
 run_inline_fixtures
+run_bundled_script_fixtures
+bundled_script_violations "$REPOSITORY_ROOT/skills" \
+  || fail 'skills must name bundled scripts relative to their skill directory'
 
 assert_json '.model' 'opusplan'
 assert_json '.permissions.defaultMode' 'plan'
@@ -317,21 +392,22 @@ if rg -n -F './scripts/gh-app.sh' \
   "$REPOSITORY_ROOT/skills" "$REPOSITORY_ROOT/README.md" "$REPOSITORY_ROOT/CONTRIBUTING.md"; then
   fail 'documentation references the removed ./scripts/gh-app.sh entry point'
 fi
-# Skills name GitHub App scripts only as the three public entry points. Sibling
-# skills reach them through ../github-app, which resolves in both the repository
-# and installed skill layouts.
+# Skills name GitHub App scripts only as the public entry points, relative to
+# the skill directory. Sibling skills reach them through ../github-app, which
+# resolves in both the repository and installed skill layouts.
 script_reference='[^[:space:]`("]*gh-app[a-z-]*\.sh'
-# shellcheck disable=SC2016
-own_entry_point='^\$\{CLAUDE_SKILL_DIR\}(/\.\./github-app)?/scripts/gh-app(-push|-issue-dependency|-issue-sub-issue)?\.sh$'
-# shellcheck disable=SC2016
-sibling_entry_point='^\$\{CLAUDE_SKILL_DIR\}/\.\./github-app/scripts/gh-app(-push|-issue-dependency|-issue-sub-issue)?\.sh$'
-if rg -o --no-filename --no-line-number "$script_reference" \
-  "$REPOSITORY_ROOT/skills/github-app/SKILL.md" | rg -v "$own_entry_point"; then
+own_entry_point='^(\.\./github-app/)?scripts/gh-app(-push|-issue-dependency|-issue-sub-issue)?\.sh$'
+sibling_entry_point='^\.\./github-app/scripts/gh-app(-push|-issue-dependency|-issue-sub-issue)?\.sh$'
+if skill_instructions "$REPOSITORY_ROOT/skills/github-app/SKILL.md" \
+  | rg -o "$script_reference" | rg -v "$own_entry_point"; then
   fail 'the github-app skill bypasses its public entry points'
 fi
-if rg -o --no-filename --no-line-number "$script_reference" \
-  "$REPOSITORY_ROOT/./skills" --glob 'SKILL.md' --glob '!**/github-app/SKILL.md' \
-  | rg -v "$sibling_entry_point"; then
+other_skills=()
+while IFS= read -r skill; do
+  other_skills+=("$skill")
+done < <(rg --files "$REPOSITORY_ROOT/skills" --glob 'SKILL.md' --glob '!**/github-app/SKILL.md')
+if skill_instructions "${other_skills[@]}" \
+  | rg -o "$script_reference" | rg -v "$sibling_entry_point"; then
   fail 'sibling skills bypass the github-app entry points'
 fi
 if rg -n '\./scripts/check-ci-runs\.sh' \

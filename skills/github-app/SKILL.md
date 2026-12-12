@@ -19,13 +19,14 @@ allowed-tools:
 
 # /github-app — GitHub as the App, through `gh`
 
-`${CLAUDE_SKILL_DIR}/scripts/gh-app.sh` runs the real `gh` CLI as a GitHub App
+`scripts/gh-app.sh` runs the real `gh` CLI as a GitHub App
 installation. It exports an installation token as `GH_TOKEN` and passes your
 arguments to `gh` unchanged. Flags, output, exit codes, and `--help` are
-`gh`'s own. The push lives in `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh`
+`gh`'s own. The push lives in `scripts/gh-app-push.sh`
 with the same token. When a command prints a URL — creating, editing or
 transferring an issue or PR — **always relay it back to the user.**
-`${CLAUDE_SKILL_DIR}` is the directory containing this SKILL.md.
+Script paths here are relative to the directory containing this SKILL.md; run
+them by their absolute path.
 
 These are **outward-facing actions** (they publish to GitHub and notify people).
 This skill only runs when explicitly requested by the user- this includes explicitly invoking another skill that explicitly invokes this skill.
@@ -70,22 +71,22 @@ Requires `gh`, `jq`, `curl`, and OpenSSL.
 
 | Action | Command |
 |---|---|
-| Push the current branch | `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh` |
-| Delete a remote branch | `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh --delete BRANCH` |
-| Open a PR | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr create --base BASE --head HEAD --title TITLE --body-file FILE` |
-| Update a PR | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr edit NUMBER --title TITLE --body-file FILE` |
-| Read an issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue view NUMBER --json number,title,state,labels,body` |
-| File an issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue create --title TITLE --body-file FILE` |
-| Update an issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue edit NUMBER --body-file FILE` |
-| Assign an issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue edit NUMBER --add-assignee USER` |
-| Transfer an issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue transfer NUMBER OWNER/REPO` |
-| Comment on an issue or PR | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue comment NUMBER --body-file FILE` |
-| Link blocked-by | `${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-dependency.sh add --blocked NUMBER --blocker NUMBER` |
-| Remove blocked-by | `${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-dependency.sh remove --blocked NUMBER --blocker NUMBER` |
-| List blocking edges | `${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-dependency.sh list --issue NUMBER` |
-| Link sub-issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-sub-issue.sh add --parent NUMBER --child NUMBER` |
+| Push the current branch | `scripts/gh-app-push.sh` |
+| Delete a remote branch | `scripts/gh-app-push.sh --delete BRANCH` |
+| Open a PR | `scripts/gh-app.sh pr create --base BASE --head HEAD --title TITLE --body-file FILE` |
+| Update a PR | `scripts/gh-app.sh pr edit NUMBER --title TITLE --body-file FILE` |
+| Read an issue | `scripts/gh-app.sh issue view NUMBER --json number,title,state,labels,body` |
+| File an issue | `scripts/gh-app.sh issue create --title TITLE --body-file FILE` |
+| Update an issue | `scripts/gh-app.sh issue edit NUMBER --body-file FILE` |
+| Assign an issue | `scripts/gh-app.sh issue edit NUMBER --add-assignee USER` |
+| Transfer an issue | `scripts/gh-app.sh issue transfer NUMBER OWNER/REPO` |
+| Comment on an issue or PR | `scripts/gh-app.sh issue comment NUMBER --body-file FILE` |
+| Link blocked-by | `scripts/gh-app-issue-dependency.sh add --blocked NUMBER --blocker NUMBER` |
+| Remove blocked-by | `scripts/gh-app-issue-dependency.sh remove --blocked NUMBER --blocker NUMBER` |
+| List blocking edges | `scripts/gh-app-issue-dependency.sh list --issue NUMBER` |
+| Link sub-issue | `scripts/gh-app-issue-sub-issue.sh add --parent NUMBER --child NUMBER` |
 
-Anything else `gh` does, run through `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh`
+Anything else `gh` does, run through `scripts/gh-app.sh`
 with `gh`'s own arguments, for example `api`, `pr view`, or `run view`. Use the
 `github-actions-ci` skill for check status and waiting.
 
@@ -115,8 +116,8 @@ interactively. Run `repo set-default OWNER/REPO` only when the user asks for
 it, because it writes `remote.<name>.gh-resolved` into the repository's config.
 
 Other skills call the same scripts as
-`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh` and
-`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app-push.sh` (and likewise for the
+`../github-app/scripts/gh-app.sh` and
+`../github-app/scripts/gh-app-push.sh` (and likewise for the
 two issue scripts). Skill directories are siblings both in this repo and when
 installed.
 
@@ -131,7 +132,7 @@ is recorded as "B is blocked_by A". Name the issue that **cannot start** with
 `--blocked`:
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-dependency.sh add --blocked 42 --blocker 40
+scripts/gh-app-issue-dependency.sh add --blocked 42 --blocker 40
 ```
 
 reads as "issue 42 is blocked by issue 40". `list --issue N` prints both
@@ -140,13 +141,13 @@ directions (`blocked by:` / `blocking:`). To undo a link, pass the same pair to
 
 ## Permission-efficient command shapes
 
-Run the scripts directly. Do not prefix them with `PATH=...` or call the GitHub
-API with raw `curl`. Stable command prefixes are:
+Run the scripts directly, by absolute path. Do not prefix them with `PATH=...`
+or call the GitHub API with raw `curl`. Stable command prefixes are:
 
 ```text
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh
-${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-dependency.sh
-${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-sub-issue.sh
+scripts/gh-app.sh
+scripts/gh-app-issue-dependency.sh
+scripts/gh-app-issue-sub-issue.sh
 ```
 
 GitHub requires network access. In a restricted Codex sandbox, request network
@@ -181,14 +182,14 @@ Reasons:
 ```
 # 1. Write the body to /private/tmp/pr-body.md
 # 2. Pass it
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr create --base main --head my-branch \
+scripts/gh-app.sh pr create --base main --head my-branch \
   --title "..." --body-file /private/tmp/pr-body.md
 ```
 
 ## Opening a PR
 
 1. **The head branch must already be pushed to origin.** If it isn't, push it
-   first with `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh`. Confirm with
+   first with `scripts/gh-app-push.sh`. Confirm with
    the user before pushing if they haven't asked.
 2. `--base` is usually `main`; `--head` is the current feature branch
    (`git rev-parse --abbrev-ref HEAD`).
@@ -198,7 +199,7 @@ ${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr create --base main --head my-branch \
 ## Pushing and force pushing
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh [--force | -f | --force-with-lease] [--set-upstream | -u]
+scripts/gh-app-push.sh [--force | -f | --force-with-lease] [--set-upstream | -u]
 ```
 
 Pushes the current branch to `origin` as the App and sets its upstream. It
@@ -209,7 +210,7 @@ explicitly asked, and prefer `--force-with-lease`.
 ## Deleting a remote branch
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh --delete 42-fix-thing
+scripts/gh-app-push.sh --delete 42-fix-thing
 ```
 
 Deletes one branch on `origin`, needing no checked-out branch. It refuses
@@ -220,7 +221,7 @@ script.
 ## Filing an issue
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue create --title "Title" \
+scripts/gh-app.sh issue create --title "Title" \
   --body-file "$TMPDIR/issue-body.md" --label bug --label "needs triage"
 ```
 `--label` repeats per label. Relay the printed issue URL.
@@ -228,7 +229,7 @@ ${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue create --title "Title" \
 ## Transferring an issue
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue transfer 42 OWNER/DESTINATION
+scripts/gh-app.sh issue transfer 42 OWNER/DESTINATION
 ```
 
 Only issues (not PRs) can move. Both repositories must share an owner, and the
@@ -241,8 +242,8 @@ because GitHub may already have moved it.
 ## Assigning an issue
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue edit 42 --add-assignee alice,bob
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue edit 42 --remove-assignee alice
+scripts/gh-app.sh issue edit 42 --add-assignee alice,bob
+scripts/gh-app.sh issue edit 42 --remove-assignee alice
 ```
 
 `--add-assignee` adds to the current assignees; it does not replace them.
@@ -252,7 +253,7 @@ Assignees must be users with access to the repo. PRs take the same flags via
 ## Commenting on an issue or PR
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue comment 1 --body-file "$TMPDIR/comment.md"
+scripts/gh-app.sh issue comment 1 --body-file "$TMPDIR/comment.md"
 ```
 
 GitHub treats PR conversation comments as issue comments, so an issue number or
