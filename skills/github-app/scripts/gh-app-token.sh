@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared lib: mint and cache a short-lived GitHub App installation access token.
-# Sourced by gh-app.sh, gh-app-issue-dependency.sh, gh-app-issue-sub-issue.sh and
+# Sourced by gh-app.sh, gh-app-push.sh, gh-app-issue-dependency.sh,
+# gh-app-issue-sub-issue.sh and
 # ../../github-actions-ci/scripts/check-ci-runs.sh, which depends on this path
 # and on the gh_app_token name.
 #

@@ -51,9 +51,12 @@ If you are running in Antigravity (you have the `swarm` tool), read [antigravity
 
 GitHub App work goes through the bundled wrapper
 `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh`, which exports an App installation
-token and runs `gh` unchanged. Sibling skills call it as
-`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh`, a path that resolves both
-in this repository and in installed skill directories. Issue dependencies and
+token and runs `gh` unchanged. Pushes, which `gh` has no command for, use
+`${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh`, which mints the same token and
+carries the branch guards. Sibling skills call them as
+`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh` and
+`.../gh-app-push.sh`, paths that resolve both in this repository and in
+installed skill directories. Issue dependencies and
 sub-issues, which `gh` has no command for, use the bundled
 `gh-app-issue-dependency.sh` and `gh-app-issue-sub-issue.sh`. See
 [ADR 0001](docs/adr/0001-gh-cli-instead-of-rest-scripts.md). The
@@ -68,6 +71,7 @@ interfaces with:
 
 ```text
 /github-app        -> bundled ${CLAUDE_SKILL_DIR}/scripts/gh-app.sh -> gh
+                 -> bundled ${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh -> git push
 /github-actions-ci -> bundled ${CLAUDE_SKILL_DIR}/scripts/check-ci-runs.sh
 /verus             -> bundled ${CLAUDE_SKILL_DIR}/scripts/check-verus-cheats.sh
 ```

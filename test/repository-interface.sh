@@ -5,6 +5,7 @@ set -euo pipefail
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GITHUB_APP_SCRIPTS="$REPOSITORY_ROOT/skills/github-app/scripts"
 GITHUB_WRAPPER="$GITHUB_APP_SCRIPTS/gh-app.sh"
+GITHUB_PUSH="$GITHUB_APP_SCRIPTS/gh-app-push.sh"
 GITHUB_DEPENDENCY="$GITHUB_APP_SCRIPTS/gh-app-issue-dependency.sh"
 GITHUB_SUB_ISSUE="$GITHUB_APP_SCRIPTS/gh-app-issue-sub-issue.sh"
 CI_CHECKER="$REPOSITORY_ROOT/./skills/github-actions-ci/scripts/check-ci-runs.sh"
@@ -206,16 +207,17 @@ assert_json '.model' 'opusplan'
 assert_json '.permissions.defaultMode' 'plan'
 
 assert_executable "$GITHUB_WRAPPER"
+assert_executable "$GITHUB_PUSH"
 assert_executable "$GITHUB_DEPENDENCY"
 assert_executable "$GITHUB_SUB_ISSUE"
 assert_executable "$CI_CHECKER"
 assert_absent "$REPOSITORY_ROOT/scripts/check-ci-runs.sh"
 assert_absent "$REPOSITORY_ROOT/scripts/gh-app.sh"
 assert_readable "$GITHUB_APP_SCRIPTS/gh-app-token.sh"
-# The four scripts above are the whole GitHub App surface; the REST client is gone.
+# The five scripts above are the whole GitHub App surface; the REST client is gone.
 github_app_scripts=$(ls "$GITHUB_APP_SCRIPTS" | LC_ALL=C sort)
 expected_github_app_scripts=$(printf '%s\n' gh-app.sh gh-app-token.sh \
-  gh-app-issue-dependency.sh gh-app-issue-sub-issue.sh | LC_ALL=C sort)
+  gh-app-push.sh gh-app-issue-dependency.sh gh-app-issue-sub-issue.sh | LC_ALL=C sort)
 [ "$github_app_scripts" = "$expected_github_app_scripts" ] \
   || fail "unexpected GitHub App scripts: $github_app_scripts"
 
@@ -252,6 +254,7 @@ if rg -q '\./skills/|docs/change/' "$REPOSITORY_ROOT/skills/github-app/scripts";
 fi
 for script in \
   gh-app.sh \
+  gh-app-push.sh \
   gh-app-issue-dependency.sh \
   gh-app-issue-sub-issue.sh; do
   assert_contains "./skills/github-app/scripts/$script" \
@@ -319,9 +322,9 @@ fi
 # and installed skill layouts.
 script_reference='[^[:space:]`("]*gh-app[a-z-]*\.sh'
 # shellcheck disable=SC2016
-own_entry_point='^\$\{CLAUDE_SKILL_DIR\}(/\.\./github-app)?/scripts/gh-app(-issue-dependency|-issue-sub-issue)?\.sh$'
+own_entry_point='^\$\{CLAUDE_SKILL_DIR\}(/\.\./github-app)?/scripts/gh-app(-push|-issue-dependency|-issue-sub-issue)?\.sh$'
 # shellcheck disable=SC2016
-sibling_entry_point='^\$\{CLAUDE_SKILL_DIR\}/\.\./github-app/scripts/gh-app(-issue-dependency|-issue-sub-issue)?\.sh$'
+sibling_entry_point='^\$\{CLAUDE_SKILL_DIR\}/\.\./github-app/scripts/gh-app(-push|-issue-dependency|-issue-sub-issue)?\.sh$'
 if rg -o --no-filename --no-line-number "$script_reference" \
   "$REPOSITORY_ROOT/skills/github-app/SKILL.md" | rg -v "$own_entry_point"; then
   fail 'the github-app skill bypasses its public entry points'

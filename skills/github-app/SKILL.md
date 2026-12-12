@@ -6,6 +6,7 @@ allowed-tools:
   - Read
   - Write
   - Bash(${CLAUDE_SKILL_DIR}/scripts/gh-app.sh *)
+  - Bash(${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh *)
   - Bash(${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-dependency.sh *)
   - Bash(${CLAUDE_SKILL_DIR}/scripts/gh-app-issue-sub-issue.sh *)
   - Bash(git rev-parse *)
@@ -21,9 +22,10 @@ allowed-tools:
 `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh` runs the real `gh` CLI as a GitHub App
 installation. It exports an installation token as `GH_TOKEN` and passes your
 arguments to `gh` unchanged. Flags, output, exit codes, and `--help` are
-`gh`'s own. When a command prints a URL — creating, editing or transferring
-an issue or PR — **always relay it back to the user.** `${CLAUDE_SKILL_DIR}` is
-the directory containing this SKILL.md.
+`gh`'s own. The push lives in `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh`
+with the same token. When a command prints a URL — creating, editing or
+transferring an issue or PR — **always relay it back to the user.**
+`${CLAUDE_SKILL_DIR}` is the directory containing this SKILL.md.
 
 These are **outward-facing actions** (they publish to GitHub and notify people).
 This skill only runs when explicitly requested by the user- this includes explicitly invoking another skill that explicitly invokes this skill.
@@ -41,8 +43,8 @@ Confirm the target (repo, branch, title) before running if there's any ambiguity
   scopes are read-only. That still allows deleting branches and editing
   workflows: it is a ceiling, not a guard.
 - Never move or delete the default branch through `gh` (for example
-  `gh api …/git/refs/heads/main` or `gh repo sync --force`); the `git push`
-  guard does not cover it.
+  `gh api …/git/refs/heads/main` or `gh repo sync --force`); the push script's
+  guards do not cover a raw `gh api` write.
 - Report a `403` to the user. Never work around it.
 - Never run bare `gh`: it acts as the user, not the App.
 
@@ -68,7 +70,8 @@ Requires `gh`, `jq`, `curl`, and OpenSSL.
 
 | Action | Command |
 |---|---|
-| Push the current branch | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh git push` |
+| Push the current branch | `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh` |
+| Delete a remote branch | `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh --delete BRANCH` |
 | Open a PR | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr create --base BASE --head HEAD --title TITLE --body-file FILE` |
 | Update a PR | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr edit NUMBER --title TITLE --body-file FILE` |
 | Read an issue | `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh issue view NUMBER --json number,title,state,labels,body` |
@@ -112,8 +115,9 @@ interactively. Run `repo set-default OWNER/REPO` only when the user asks for
 it, because it writes `remote.<name>.gh-resolved` into the repository's config.
 
 Other skills call the same scripts as
-`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh` (and likewise for the two
-issue scripts). Skill directories are siblings both in this repo and when
+`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app.sh` and
+`${CLAUDE_SKILL_DIR}/../github-app/scripts/gh-app-push.sh` (and likewise for the
+two issue scripts). Skill directories are siblings both in this repo and when
 installed.
 
 ## Recording blocked-by / blocking dependencies
@@ -184,7 +188,7 @@ ${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr create --base main --head my-branch \
 ## Opening a PR
 
 1. **The head branch must already be pushed to origin.** If it isn't, push it
-   first with `${CLAUDE_SKILL_DIR}/scripts/gh-app.sh git push`. Confirm with
+   first with `${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh`. Confirm with
    the user before pushing if they haven't asked.
 2. `--base` is usually `main`; `--head` is the current feature branch
    (`git rev-parse --abbrev-ref HEAD`).
@@ -193,20 +197,25 @@ ${CLAUDE_SKILL_DIR}/scripts/gh-app.sh pr create --base main --head my-branch \
 
 ## Pushing and force pushing
 
-`${CLAUDE_SKILL_DIR}/scripts/gh-app.sh git push` pushes the current branch to
-`origin` and sets its upstream. It ignores your global git configuration and
-authenticates as the App for that one command. It refuses `main`, a detached
-HEAD, and any argument other than these force flags:
-
 ```
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh git push --force
-${CLAUDE_SKILL_DIR}/scripts/gh-app.sh git push --force-with-lease
+${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh [--force | -f | --force-with-lease] [--set-upstream | -u]
 ```
 
-Force push rewrites remote history and is destructive — run it only when the
-user has explicitly asked, and confirm the branch first. Prefer
-`--force-with-lease`, which refuses if the remote branch has moved since your
-last fetch.
+Pushes the current branch to `origin` as the App and sets its upstream. It
+refuses `main`, a detached HEAD, more than one force flag, and any other
+argument. Force push rewrites remote history — run it only when the user has
+explicitly asked, and prefer `--force-with-lease`.
+
+## Deleting a remote branch
+
+```
+${CLAUDE_SKILL_DIR}/scripts/gh-app-push.sh --delete 42-fix-thing
+```
+
+Deletes one branch on `origin`, needing no checked-out branch. It refuses
+`main`, the remote's default branch, and any name that is not a plain branch,
+and fails closed rather than guess. The guards are detailed at the top of the
+script.
 
 ## Filing an issue
 
