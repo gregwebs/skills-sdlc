@@ -5,6 +5,8 @@ description: "Record changes in either a PR, issues, docs, or chat output"
 
 ## Change Record
 
+Use the `/ste-writing` skill.
+
 A Change Record captures an ephemeral implementation moment; it is not lasting
 technical documentation.
 
@@ -13,7 +15,7 @@ The ticket or spec has information that should be included or referenced (if lin
 A change record should have some additional implementation detail.
 If an implementation plan is available, that should have all the detail needed.
 
-Use the /explain-changes skill to explain the changes, but omit the quiz.
+Use the /explain-changes skill to explain the changes.
 Include technical decisions, completed checklist items, and the verifications performed.
 
 Capture follow-on information that would help the next related change.

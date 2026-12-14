@@ -347,6 +347,12 @@ assert_contains .gitmodules 'url = https://github.com/mattpocock/skills.git'
 gitlink_mode=$(git -C "$REPOSITORY_ROOT" ls-files --stage -- vendor/mattpocock | awk '{print $1}')
 [ "$gitlink_mode" = 160000 ] || fail 'expected vendor/mattpocock to be a gitlink'
 assert_readable "$REPOSITORY_ROOT/vendor/mattpocock/LICENSE"
+assert_contains .gitmodules 'path = vendor/ste-writing'
+assert_contains .gitmodules 'url = https://github.com/1fc0nfig/ste-writing/'
+gitlink_mode=$(git -C "$REPOSITORY_ROOT" ls-files --stage -- vendor/ste-writing | awk '{print $1}')
+[ "$gitlink_mode" = 160000 ] || fail 'expected vendor/ste-writing to be a gitlink'
+assert_readable "$REPOSITORY_ROOT/vendor/ste-writing/LICENSE"
+assert_readable "$REPOSITORY_ROOT/vendor/ste-writing/SKILL.md"
 for upstream_skill in \
   engineering/code-review \
   engineering/codebase-design \

@@ -12,3 +12,5 @@ Use `/verify` to verify code as it is written.
 
 Once done, use `/review-and-wrapup` to review and complete your work with one modification:
 if a `reviewer-simple` agent is available, use that in place of a `reviewer` agent.
+
+Use `/ste-writing` for all your communications to human operators.
