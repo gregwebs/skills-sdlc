@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install this repository's skill overrides and their Matt Pocock dependencies
+# Install this repository's skill overrides and their vendored dependencies
 # into agent skill directories without copying their source files.
 set -euo pipefail
 
@@ -7,6 +7,8 @@ REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCAL_SKILLS_DIR="$REPOSITORY_ROOT/skills"
 UPSTREAM_SKILLS_DIR="$REPOSITORY_ROOT/vendor/mattpocock/skills"
 UPSTREAM_SKILLS_DIR_EXPLICIT=false
+STE_WRITING_SKILLS_DIR="$REPOSITORY_ROOT/vendor/ste-writing"
+STE_WRITING_SKILLS_DIR_EXPLICIT=false
 INSTALL_DIR="${HOME}/.agent/skills"
 SCAN_DIR="$REPOSITORY_ROOT"
 FORCE=false
@@ -16,20 +18,23 @@ usage() {
   cat <<'EOF'
 Usage: ./scripts/install-skills.sh [options]
 
-Symlink this repository's skill overrides and the referenced Matt Pocock skills
-from its pinned submodule into ~/.agent/skills. If ~/.claude already exists,
-install matching links into its ~/.claude/skills directory too.
+Symlink this repository's skill overrides and the referenced Matt Pocock and
+ste-writing skills from their pinned submodules into ~/.agent/skills. If
+~/.claude already exists, install matching links into its ~/.claude/skills
+directory too.
 
 Options:
   --force                       Back up and replace destination conflicts.
   --dry-run                     Print the actions without changing files.
   --local-skills-dir DIR        Override the repository skill source directory.
   --upstream-skills-dir DIR     Override the Matt Pocock skill source directory.
+  --ste-writing-skills-dir DIR  Override the ste-writing skill source directory.
   --install-dir DIR             Override ~/.agent/skills (useful for testing).
   --scan-dir DIR                Override the documentation and skill scan root.
   -h, --help                    Show this help text.
 
-The production upstream source is vendor/mattpocock/skills. Initialize it with:
+The production vendored sources are vendor/mattpocock/skills and
+vendor/ste-writing. Initialize them with:
   git submodule update --init --recursive
 EOF
 }
@@ -64,6 +69,12 @@ while [ "$#" -gt 0 ]; do
       UPSTREAM_SKILLS_DIR_EXPLICIT=true
       shift
       ;;
+    --ste-writing-skills-dir)
+      [ "$#" -ge 2 ] || die "--ste-writing-skills-dir requires a directory"
+      STE_WRITING_SKILLS_DIR="$2"
+      STE_WRITING_SKILLS_DIR_EXPLICIT=true
+      shift
+      ;;
     --install-dir)
       [ "$#" -ge 2 ] || die "--install-dir requires a directory"
       INSTALL_DIR="$2"
@@ -91,8 +102,15 @@ if [ ! -d "$UPSTREAM_SKILLS_DIR" ]; then
   fi
   die "Matt Pocock submodule is uninitialized: $REPOSITORY_ROOT/vendor/mattpocock (run: git submodule update --init --recursive)"
 fi
+if [ ! -d "$STE_WRITING_SKILLS_DIR" ]; then
+  if "$STE_WRITING_SKILLS_DIR_EXPLICIT"; then
+    die "ste-writing skill directory does not exist: $STE_WRITING_SKILLS_DIR"
+  fi
+  die "ste-writing submodule is uninitialized: $REPOSITORY_ROOT/vendor/ste-writing (run: git submodule update --init --recursive)"
+fi
 LOCAL_SKILLS_DIR="$(cd "$LOCAL_SKILLS_DIR" && pwd -P)"
 UPSTREAM_SKILLS_DIR="$(cd "$UPSTREAM_SKILLS_DIR" && pwd -P)"
+STE_WRITING_SKILLS_DIR="$(cd "$STE_WRITING_SKILLS_DIR" && pwd -P)"
 SCAN_DIR="$(cd "$SCAN_DIR" && pwd -P)"
 
 # This inventory lets the audit distinguish a slash-command reference from a
@@ -105,6 +123,7 @@ MATTPOCOCK_SKILLS=(
   setup-matt-pocock-skills tdd teach to-spec to-tickets triage wayfinder
   writing-great-skills
 )
+STE_WRITING_SKILLS=(ste-writing)
 
 is_mattpocock_skill() {
   local candidate="$1" skill
@@ -112,6 +131,18 @@ is_mattpocock_skill() {
     [ "$skill" = "$candidate" ] && return 0
   done
   return 1
+}
+
+is_ste_writing_skill() {
+  local candidate="$1" skill
+  for skill in "${STE_WRITING_SKILLS[@]}"; do
+    [ "$skill" = "$candidate" ] && return 0
+  done
+  return 1
+}
+
+is_vendored_skill() {
+  is_mattpocock_skill "$1" || is_ste_writing_skill "$1"
 }
 
 local_skills=()
@@ -135,6 +166,8 @@ mapfile -t referenced_commands < <(
     -path '*/.git' -prune -o \
     -path "$REPOSITORY_ROOT/vendor/mattpocock" -prune -o \
     -path "$UPSTREAM_SKILLS_DIR" -prune -o \
+    -path "$REPOSITORY_ROOT/vendor/ste-writing" -prune -o \
+    -path "$STE_WRITING_SKILLS_DIR" -prune -o \
     -type f \( -name '*.md' -o -name '*.yaml' -o -name '*.yml' \) -print0 |
     xargs -0 rg --no-filename --only-matching --pcre2 \
       '(?<![[:alnum:]_.:/~-])/([a-z][a-z0-9-]*)(?![a-z0-9-]|/)' 2>/dev/null |
@@ -143,7 +176,7 @@ mapfile -t referenced_commands < <(
 
 dependencies=()
 for command in "${referenced_commands[@]}"; do
-  if is_mattpocock_skill "$command" && ! is_local_skill "$command"; then
+  if is_vendored_skill "$command" && ! is_local_skill "$command"; then
     dependencies+=("$command")
   fi
 done
@@ -169,11 +202,28 @@ resolve_mattpocock_skill_dir() {
   esac
 }
 
+resolve_ste_writing_skill_dir() {
+  local name="$1"
+  if [ -f "$STE_WRITING_SKILLS_DIR/$name/SKILL.md" ]; then
+    printf '%s\n' "$STE_WRITING_SKILLS_DIR/$name"
+  elif [ -f "$STE_WRITING_SKILLS_DIR/SKILL.md" ]; then
+    printf '%s\n' "$STE_WRITING_SKILLS_DIR"
+  else
+    return 1
+  fi
+}
+
 dependency_sources=()
 missing_dependencies=()
 ambiguous_dependencies=()
 for dependency in "${dependencies[@]}"; do
-  if source=$(resolve_mattpocock_skill_dir "$dependency"); then
+  if is_ste_writing_skill "$dependency"; then
+    if source=$(resolve_ste_writing_skill_dir "$dependency"); then
+      dependency_sources+=("$source")
+    else
+      missing_dependencies+=("$dependency")
+    fi
+  elif source=$(resolve_mattpocock_skill_dir "$dependency"); then
     dependency_sources+=("$source")
   else
     case "$?" in
@@ -184,13 +234,13 @@ for dependency in "${dependencies[@]}"; do
 done
 
 if [ "${#missing_dependencies[@]}" -gt 0 ]; then
-  printf 'Missing Matt Pocock skills: %s\n' "${missing_dependencies[*]}" >&2
+  printf 'Missing vendored skills: %s\n' "${missing_dependencies[*]}" >&2
 fi
 if [ "${#ambiguous_dependencies[@]}" -gt 0 ]; then
-  printf 'Ambiguous Matt Pocock skills: %s\n' "${ambiguous_dependencies[*]}" >&2
+  printf 'Ambiguous vendored skills: %s\n' "${ambiguous_dependencies[*]}" >&2
 fi
 if [ "${#missing_dependencies[@]}" -gt 0 ] || [ "${#ambiguous_dependencies[@]}" -gt 0 ]; then
-  die 'all referenced Matt Pocock skills must resolve exactly once in the upstream source'
+  die 'all referenced vendored skills must resolve exactly once in the vendored sources'
 fi
 
 absolute_dir() {

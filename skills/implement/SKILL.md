@@ -17,6 +17,8 @@ Before beginning, `/update-working-copy`
 
 Any modifications to the workflow must be approved by the user.
 
+Use `/ste-writing` for all your communications to human operators.
+
 # Agent Delegation
 
 Use the /orchestration skill to manage subagents.

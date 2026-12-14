@@ -62,8 +62,8 @@ If you make changes to the skills themselves, see [CONTRIBUTING.md](./CONTRIBUTI
 
 ### Installing
 
-Clone with the pinned Matt Pocock skills submodule, then install this repository's
-local overrides and referenced upstream dependencies:
+Clone with the pinned Matt Pocock and ste-writing submodules, then install this
+repository's local overrides and referenced vendored dependencies:
 
 ```sh
 git clone --recurse-submodules https://github.com/gregwebs/skills-sdlc.git
@@ -71,14 +71,14 @@ cd skills-sdlc
 ./scripts/install-skills.sh
 ```
 
-For an existing checkout, initialize the recorded submodule before installing:
+For an existing checkout, initialize the recorded submodules before installing:
 
 ```sh
 git submodule update --init --recursive
 ./scripts/install-skills.sh
 ```
 
-The installer links local overrides and only the upstream skills referenced by
+The installer links local overrides and only the vendored skills referenced by
 this repository. Links target this checkout; after pulling the superproject,
 update initialized submodules to their recorded gitlinks before reinstalling if
 necessary. A plain pull can leave the upstream checkout old or missing.

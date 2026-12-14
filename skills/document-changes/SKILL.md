@@ -5,6 +5,8 @@ description: "Record changes in either a PR, issues, docs, or chat output"
 
 ## Change Record
 
+Use the `/ste-writing` skill.
+
 A Change Record captures an ephemeral implementation moment; it is not lasting
 technical documentation.
 
