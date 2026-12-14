@@ -1,3 +1,6 @@
 [submodule "vendor/mattpocock"]
 	path = vendor/mattpocock
 	url = https://github.com/mattpocock/skills.git
+[submodule "vendor/ste-writing"]
+	path = vendor/ste-writing
+	url = https://github.com/1fc0nfig/ste-writing/
