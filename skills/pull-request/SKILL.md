@@ -49,23 +49,28 @@ Rule 6: Wrap the body text manually at 72 characters to prevent Git formatting i
 Rule 7: Use the body to explain what and why vs. how. Assume the code explains the how;
         the message must explain the context and reasoning.
 
-## Check on CI
+## Clean history
+
+Before pushing the PR and until it has been reviewed, squash merge commits into a useful history.
+However, once the PR has been reviewed, additional commits should be added rather than squashed so reviewers can see new changes.
+If it is best for history to do additional squashing after review, tell the user.
+If it is best to squash merge to a single commit, just offer the commit message for that.
+
+## Shepard the PR
+
+Check on and fix any merge conflicts.
+
+Watch for comments on the PR that are giving feedback.
+
+### CI
 
 When CI access is available and the user requested PR follow-up, check the CI run for the PR.
-If there are CI failures, investigate them and change the PR.
-
-If the CI failures are not related to your work, suggest filing an issue or otherwise fixing them separately.
-If they are related to your work, and the changes needed are not minor, fix them using the same workflow you used to write the code.
+If there are CI failures, investigate them and change the PR accordingly.
 
 If CI is in progress and the branch has multiple commits, check if there are incomplete runs on older commits that can be canceled.
 Ask the user if you can cancel them unless you are already pre-authorized to cancel.
 
-Check on and fix any merge conflicts.
+### Making changes for CI failures or comments
 
-## Cleaning up history
-
-Before pushing the PR, squash merge commits into a useful history.
-Once the PR is opened, additional commits should be added on so reviewers can see additional changes.
-If additional commits added onto the PR are not useful for history
-* if it is best to squash merge the PR into a single commit, tell the user
-* otherwise offer to squash a subset of the commits together
+If changes are not related to your work, suggest filing an issue or otherwise fixing them separately.
+If they are related to your work, and the changes needed are not minor, fix them using the same workflow you used to write the code.
