@@ -16,7 +16,7 @@ implementer: #Agent & {
 	}
 
 	antigravity: {
-		// Hydrogen is Antigravity's executor model and is on every plan, so the
+		// Helium is Antigravity's executor model and is on every plan, so the
 		// flash tier keeps this agent on the cheapest plan.
 		model:                  "flash"
 		tools:                  ["read_file", "write_file", "edit_file", "search_web", "run_command"]
