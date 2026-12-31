@@ -1,5 +1,10 @@
 # Code Quality Guidelines
 
+## Backwards compatibility
+
+Always ask whether backwards compatibility is necessary before implementing it.
+If compatibility is desired, explain the difference in cost (complexity and lines of code).
+
 ## Documentation
 
 Comments state design constraints, invariants, and **why**. Not **what** the code does. If you feel a comment is needed to restate what the next line does, that means the code should be refactored to make what it is doing easier to understand. For example extract a function with a descriptive name.
